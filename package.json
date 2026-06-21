@@ -1,0 +1,159 @@
+{
+  "name": "codeassist",
+  "displayName": "CodeAssist",
+  "description": "CodeAssist — AI-powered coding assistant with inline suggestions, chat sidebar, and direct code/file/terminal actions. Supports Groq, OpenAI, Claude, and Amazon Bedrock.",
+  "version": "1.0.0",
+  "publisher": "ai-coding-assistant",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Machine Learning",
+    "Other"
+  ],
+  "keywords": [
+    "ai",
+    "copilot",
+    "code completion",
+    "assistant",
+    "openai",
+    "claude",
+    "groq",
+    "bedrock"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/testingaccountforvigi/System-Design-Extension.git"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "icon": "resources/icon.png",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ai-assistant-sidebar",
+          "title": "CodeAssist",
+          "icon": "resources/sidebar-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "ai-assistant-sidebar": [
+        {
+          "type": "webview",
+          "id": "aiAssistant.chatView",
+          "name": "Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "aiAssistant.quickMenu",
+        "title": "CodeAssist: Quick Menu"
+      },
+      {
+        "command": "aiAssistant.setApiKey",
+        "title": "CodeAssist: Set API Key"
+      },
+      {
+        "command": "aiAssistant.selectProvider",
+        "title": "CodeAssist: Select AI Provider"
+      },
+      {
+        "command": "aiAssistant.toggleInlineSuggestions",
+        "title": "CodeAssist: Toggle Inline Suggestions"
+      },
+      {
+        "command": "aiAssistant.clearCache",
+        "title": "CodeAssist: Clear Prompt Cache"
+      }
+    ],
+    "configuration": {
+      "title": "CodeAssist",
+      "properties": {
+        "aiAssistant.provider": {
+          "type": "string",
+          "default": "groq",
+          "enum": [
+            "openai",
+            "claude",
+            "groq",
+            "bedrock"
+          ],
+          "enumDescriptions": [
+            "OpenAI (GPT-4, GPT-3.5)",
+            "Anthropic Claude",
+            "Groq (LLaMA, Mixtral)",
+            "Amazon Bedrock"
+          ],
+          "description": "Select the AI provider for code completions and chat."
+        },
+        "aiAssistant.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model name override (leave empty for provider default)."
+        },
+        "aiAssistant.inlineSuggestionsEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable inline code suggestions (ghost text)."
+        },
+        "aiAssistant.debounceDelay": {
+          "type": "number",
+          "default": 300,
+          "minimum": 100,
+          "maximum": 2000,
+          "description": "Debounce delay in milliseconds before triggering inline suggestions."
+        },
+        "aiAssistant.maxTokens": {
+          "type": "number",
+          "default": 256,
+          "minimum": 32,
+          "maximum": 4096,
+          "description": "Maximum tokens for inline completion responses."
+        },
+        "aiAssistant.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Temperature for AI responses (lower = more deterministic)."
+        },
+        "aiAssistant.bedrock.region": {
+          "type": "string",
+          "default": "us-east-1",
+          "description": "AWS region for Amazon Bedrock."
+        },
+        "aiAssistant.bedrock.modelId": {
+          "type": "string",
+          "default": "anthropic.claude-3-sonnet-20240229-v1:0",
+          "description": "Model ID for Amazon Bedrock."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^6.15.0",
+    "@typescript-eslint/parser": "^6.15.0",
+    "@vscode/vsce": "^2.22.0",
+    "eslint": "^8.56.0",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.490.0",
+    "vsce": "^2.15.0"
+  }
+}

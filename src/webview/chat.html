@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!--
+    Content Security Policy:
+    - Only scripts with the matching nonce are allowed to execute.
+    - Styles are inlined (unsafe-inline allowed for VS Code themes to work).
+    - No external network requests.
+  -->
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none';
+             img-src {{RESOURCE_BASE}} vscode-resource: data:;
+             style-src 'unsafe-inline';
+             script-src 'nonce-{{NONCE}}';"
+  />
+  <title>AI Assistant</title>
+  <style>
+    /* ── Reset & VS Code token variables ─────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--vscode-font-family, ui-sans-serif, system-ui, sans-serif);
+      font-size: var(--vscode-font-size, 13px);
+      color: var(--vscode-foreground);
+      background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    #header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--vscode-panel-border, #333);
+      flex-shrink: 0;
+    }
+
+    #header-title {
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--vscode-sideBarTitle-foreground, var(--vscode-foreground));
+    }
+
+    #provider-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 10px;
+      background: var(--vscode-badge-background, #4d4d4d);
+      color: var(--vscode-badge-foreground, #fff);
+      user-select: none;
+    }
+
+    /* ── Clear button ────────────────────────────────────────────────────── */
+    #clear-btn {
+      background: none;
+      border: none;
+      color: var(--vscode-icon-foreground, #888);
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      font-size: 14px;
+      line-height: 1;
+      transition: color 0.15s;
+    }
+    #clear-btn:hover { color: var(--vscode-foreground); }
+
+    /* ── Message list ────────────────────────────────────────────────────── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 12px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scroll-behavior: smooth;
+    }
+
+    .message {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 100%;
+      animation: fadeIn 0.15s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .message-role {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      opacity: 0.55;
+    }
+
+    .message.user .message-role  { color: var(--vscode-terminal-ansiBlue,   #5fa8d3); }
+    .message.assistant .message-role { color: var(--vscode-terminal-ansiGreen, #4caf50); }
+    .message.error .message-role { color: var(--vscode-errorForeground, #f44); }
+
+    .message-body {
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .message.user .message-body {
+      background: var(--vscode-input-background, #2d2d2d);
+      padding: 8px 10px;
+      border-radius: 6px;
+      border-left: 2px solid var(--vscode-terminal-ansiBlue, #5fa8d3);
+    }
+
+    .message.assistant .message-body {
+      background: transparent;
+    }
+
+    .message.error .message-body {
+      background: var(--vscode-inputValidation-errorBackground, #5a1d1d);
+      color: var(--vscode-errorForeground, #f44);
+      padding: 8px 10px;
+      border-radius: 6px;
+      border-left: 2px solid var(--vscode-errorForeground, #f44);
+    }
+
+    /* ── Code blocks inside assistant messages ───────────────────────────── */
+    .message-body pre {
+      background: var(--vscode-textCodeBlock-background, #1e1e1e);
+      border: 1px solid var(--vscode-panel-border, #333);
+      border-radius: 5px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 6px 0;
+      position: relative;
+    }
+
+    .message-body pre code {
+      font-family: var(--vscode-editor-font-family, 'Cascadia Code', 'Fira Code', monospace);
+      font-size: var(--vscode-editor-font-size, 12px);
+    }
+
+    .message-body code:not(pre code) {
+      font-family: var(--vscode-editor-font-family, monospace);
+      background: var(--vscode-textCodeBlock-background, #1e1e1e);
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-size: 0.9em;
+    }
+
+    /* copy button on code blocks */
+    .copy-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: var(--vscode-button-secondaryBackground, #3a3a3a);
+      color: var(--vscode-button-secondaryForeground, #ccc);
+      border: none;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 10px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .message-body pre:hover .copy-btn { opacity: 1; }
+    .copy-btn:hover { background: var(--vscode-button-hoverBackground, #555); }
+
+    /* ── Loading indicator ───────────────────────────────────────────────── */
+    #loading {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      color: var(--vscode-descriptionForeground, #888);
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    #loading.visible { display: flex; }
+
+    .dot-flashing {
+      display: flex;
+      gap: 4px;
+    }
+
+    .dot-flashing span {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--vscode-terminal-ansiGreen, #4caf50);
+      animation: blink 1.2s infinite both;
+    }
+    .dot-flashing span:nth-child(2) { animation-delay: 0.2s; }
+    .dot-flashing span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.2; }
+      40%            { opacity: 1; }
+    }
+
+    /* ── Input area ──────────────────────────────────────────────────────── */
+    #input-area {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px 10px;
+      border-top: 1px solid var(--vscode-panel-border, #333);
+      flex-shrink: 0;
+    }
+
+    #prompt-input {
+      width: 100%;
+      min-height: 64px;
+      max-height: 200px;
+      resize: vertical;
+      background: var(--vscode-input-background, #3c3c3c);
+      color: var(--vscode-input-foreground, #ccc);
+      border: 1px solid var(--vscode-input-border, #555);
+      border-radius: 5px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: inherit;
+      line-height: 1.5;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    #prompt-input:focus {
+      border-color: var(--vscode-focusBorder, #007acc);
+    }
+
+    #prompt-input::placeholder {
+      color: var(--vscode-input-placeholderForeground, #666);
+    }
+
+    #send-btn {
+      align-self: flex-end;
+      background: var(--vscode-button-background, #0e639c);
+      color: var(--vscode-button-foreground, #fff);
+      border: none;
+      border-radius: 4px;
+      padding: 5px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    #send-btn:hover:not(:disabled) {
+      background: var(--vscode-button-hoverBackground, #1177bb);
+    }
+
+    #send-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* ── Hint text ───────────────────────────────────────────────────────── */
+    #hint {
+      font-size: 10px;
+      color: var(--vscode-descriptionForeground, #777);
+      text-align: right;
+    }
+
+    /* ── Empty state ─────────────────────────────────────────────────────── */
+    #empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--vscode-descriptionForeground, #777);
+      text-align: center;
+      padding: 20px;
+      pointer-events: none;
+    }
+
+    #empty-state .empty-icon { font-size: 32px; opacity: 0.4; }
+    #empty-state p { font-size: 12px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <div id="header">
+    <span id="header-title">AI Assistant</span>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span id="provider-badge">claude</span>
+      <button id="clear-btn" title="Clear chat history">⊘</button>
+    </div>
+  </div>
+
+  <!-- ── Message list ───────────────────────────────────────────────────── -->
+  <div id="messages" role="log" aria-live="polite" aria-label="Chat messages">
+    <div id="empty-state">
+      <div class="empty-icon">⚡</div>
+      <p>Ask anything about your code.<br>Select code in the editor for context.</p>
+    </div>
+  </div>
+
+  <!-- ── Loading indicator ──────────────────────────────────────────────── -->
+  <div id="loading" aria-live="polite" aria-label="Loading response">
+    <div class="dot-flashing"><span></span><span></span><span></span></div>
+    <span>Thinking…</span>
+  </div>
+
+  <!-- ── Input area ─────────────────────────────────────────────────────── -->
+  <div id="input-area">
+    <textarea
+      id="prompt-input"
+      placeholder="Ask about your code… (Shift+Enter for new line)"
+      rows="3"
+      aria-label="Chat input"
+      spellcheck="true"
+    ></textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span id="hint">Enter to send · Shift+Enter for newline</span>
+      <button id="send-btn" aria-label="Send message">
+        Send ▶
+      </button>
+    </div>
+  </div>
+
+  <script nonce="{{NONCE}}">
+    // ── VS Code API ─────────────────────────────────────────────────────────
+    const vscode = acquireVsCodeApi();
+
+    // ── DOM refs ────────────────────────────────────────────────────────────
+    const messagesEl   = document.getElementById('messages');
+    const inputEl      = document.getElementById('prompt-input');
+    const sendBtn      = document.getElementById('send-btn');
+    const loadingEl    = document.getElementById('loading');
+    const emptyState   = document.getElementById('empty-state');
+    const providerBadge = document.getElementById('provider-badge');
+    const clearBtn     = document.getElementById('clear-btn');
+
+    // ── State ───────────────────────────────────────────────────────────────
+    let isLoading = false;
+
+    // ── Send logic ──────────────────────────────────────────────────────────
+    function sendMessage() {
+      const text = inputEl.value.trim();
+      if (!text || isLoading) return;
+
+      appendMessage('user', text);
+      inputEl.value = '';
+      inputEl.style.height = '';
+
+      vscode.postMessage({ type: 'chat', text });
+    }
+
+    // ── Key bindings ────────────────────────────────────────────────────────
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    // Auto-grow textarea
+    inputEl.addEventListener('input', () => {
+      inputEl.style.height = 'auto';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 200) + 'px';
+    });
+
+    sendBtn.addEventListener('click', sendMessage);
+
+    clearBtn.addEventListener('click', () => {
+      // Remove all messages except empty state
+      Array.from(messagesEl.children)
+        .filter(el => el.id !== 'empty-state')
+        .forEach(el => el.remove());
+      emptyState.style.display = '';
+      vscode.postMessage({ type: 'clearHistory' });
+    });
+
+    // ── Message renderer ────────────────────────────────────────────────────
+    function appendMessage(role, text, meta) {
+      emptyState.style.display = 'none';
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'message ' + role;
+
+      const roleLabel = document.createElement('div');
+      roleLabel.className = 'message-role';
+      roleLabel.textContent = role === 'user'
+        ? 'You'
+        : role === 'error'
+        ? '⚠ Error'
+        : meta
+        ? `Assistant · ${meta.provider}${meta.model ? ' / ' + meta.model : ''}`
+        : 'Assistant';
+
+      const body = document.createElement('div');
+      body.className = 'message-body';
+
+      if (role === 'assistant') {
+        body.innerHTML = renderMarkdown(text);
+        // Add copy buttons to code blocks
+        body.querySelectorAll('pre').forEach(addCopyButton);
+      } else {
+        body.textContent = text;
+      }
+
+      wrapper.appendChild(roleLabel);
+      wrapper.appendChild(body);
+      messagesEl.appendChild(wrapper);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    // ── Minimal markdown renderer ───────────────────────────────────────────
+    // Handles fenced code blocks, inline code, bold, italic, and line breaks.
+    // No external dependencies — safe in a CSP-locked webview.
+    function renderMarkdown(text) {
+      let html = escapeHtml(text);
+
+      // Fenced code blocks  ```lang\n...\n```
+      html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        return '<pre><code class="language-' + (lang || 'text') + '">'
+          + code.trimEnd()
+          + '</code></pre>';
+      });
+
+      // Inline code  `code`
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+      // Bold  **text**
+      html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
+      // Italic  *text*
+      html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
+      // Horizontal rule
+      html = html.replace(/^---$/gm, '<hr>');
+
+      // Paragraph breaks (two newlines)
+      html = html.replace(/\n\n/g, '</p><p>');
+
+      // Single line breaks
+      html = html.replace(/\n/g, '<br>');
+
+      return '<p>' + html + '</p>';
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function addCopyButton(preEl) {
+      const btn = document.createElement('button');
+      btn.className = 'copy-btn';
+      btn.textContent = 'Copy';
+      btn.addEventListener('click', () => {
+        const code = preEl.querySelector('code')?.innerText ?? preEl.innerText;
+        navigator.clipboard.writeText(code).then(() => {
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+        });
+      });
+      preEl.style.position = 'relative';
+      preEl.appendChild(btn);
+    }
+
+    // ── Extension → Webview messages ────────────────────────────────────────
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+
+      switch (msg.type) {
+        case 'loading':
+          isLoading = msg.value;
+          loadingEl.classList.toggle('visible', msg.value);
+          sendBtn.disabled = msg.value;
+          inputEl.disabled = msg.value;
+          break;
+
+        case 'response':
+          appendMessage('assistant', msg.text, {
+            provider: msg.provider,
+            model: msg.model,
+          });
+          break;
+
+        case 'error':
+          appendMessage('error', msg.message);
+          break;
+
+        case 'config':
+          if (msg.provider && providerBadge) {
+            providerBadge.textContent = msg.provider;
+          }
+          break;
+      }
+    });
+
+    // Notify extension that DOM is ready
+    vscode.postMessage({ type: 'ready' });
+    inputEl.focus();
+  </script>
+</body>
+</html>
